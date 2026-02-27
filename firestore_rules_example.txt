@@ -1,0 +1,115 @@
+// Firestore Security Rules Example for FoodFlow
+// These rules enforce role-based access control as described in US06
+// Firebase provides encryption in transit (TLS) and at rest by default
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function to get user role from users collection
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    
+    // Helper function to check if user is admin or supervisor
+    function isAdminOrSupervisor() {
+      return isAuthenticated() && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'supervisor'];
+    }
+    
+    // Helper function to check if user is driver
+    // IMPORTANT: This function may fail if user document doesn't exist or can't be read
+    // Make sure users can read their own documents (see users collection rules)
+    function isDriver() {
+      return isAuthenticated() && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'driver';
+    }
+    
+    // Helper function to check if donation is assigned to current user
+    // This is safer than relying solely on isDriver() which requires user document read
+    function isAssignedToMe() {
+      return isAuthenticated() && 
+             resource.data.assignedToUid == request.auth.uid;
+    }
+    
+    // Users collection
+    // CRITICAL: Users MUST be able to read their own document first (before checking role)
+    // This avoids circular dependency - we check userId match FIRST, then role check
+    match /users/{userId} {
+      // Allow read if: user is reading their own document OR user is admin/supervisor
+      // Check userId match FIRST to avoid circular dependency
+      allow read: if isAuthenticated() && 
+                     (request.auth.uid == userId || isAdminOrSupervisor());
+      
+      // Allow create: users can create their own document during registration
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+      
+      // Allow update: users can update their own document, or admins can update any
+      allow update: if isAuthenticated() && 
+                     (request.auth.uid == userId || isAdminOrSupervisor());
+      
+      // Allow delete: only admins
+      allow delete: if isAdminOrSupervisor();
+    }
+    
+    // Donations collection
+    // Drivers can read donations assigned to them
+    // Drivers can update only specific fields on their assigned donations (final weight, status, GPS)
+    // Admins can read/write all donations
+    match /donations/{donationId} {
+      allow read: if isAuthenticated() && 
+                   (isAdminOrSupervisor() || 
+                    (isDriver() && resource.data.assignedToUid == request.auth.uid));
+      
+      allow create: if isAdminOrSupervisor() && 
+                     request.resource.data.submittedByUid == request.auth.uid;
+      
+      allow update: if isAuthenticated() && (
+        // Admin can update any field
+        isAdminOrSupervisor() ||
+        // Driver can only update specific fields on assigned donations
+        // First check if donation is assigned to current user, then verify role
+        (isAssignedToMe() && isDriver() &&
+         // Only allow updating these fields (pickupLat/pickupLng may be null/absent)
+         // hasOnly() checks that ONLY these fields are being updated, not that all must be present
+         request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['status', 'weightKg', 'numberOfBoxes', 'location', 'pickupLat', 'pickupLng', 
+                     'completedAt', 'completedByUid', 'driverNotes']))
+      );
+      
+      allow delete: if isAdminOrSupervisor();
+    }
+    
+    // Donors collection (optional, for future expansion)
+    // Only admins can read/write donors
+    match /donors/{donorId} {
+      allow read, write: if isAdminOrSupervisor();
+    }
+    
+    // Default: deny all access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
+// Security Notes:
+// 1. Firebase automatically encrypts data in transit (TLS) and at rest
+// 2. These rules enforce role-based access control (RBAC)
+// 3. Drivers can only access donations assigned to them
+// 4. Admins and supervisors have full access
+// 5. Users can read/update their own profile
+// 6. All write operations require authentication
+// 
+// To deploy these rules:
+// 1. Copy this content to Firebase Console > Firestore Database > Rules
+// 2. Click "Publish" to deploy
+// 3. Test rules using the Rules Playground in Firebase Console
+

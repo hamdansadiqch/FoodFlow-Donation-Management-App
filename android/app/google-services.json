@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "219643233083",
+    "project_id": "foodflow-a1adf",
+    "storage_bucket": "foodflow-a1adf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:219643233083:android:e4156ea8eacf0f4a226d1e",
+        "android_client_info": {
+          "package_name": "com.example.foodflow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB9N0-Z3PIWUM30dvQbEjsRhCY4LLVvkZ8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
